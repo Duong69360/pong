@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Pong — HTML/CSS/JS</title>
+  <style>
+    :root {
+      --bg:#0f1724;--panel:#0b1220;--accent:#06b6d4;--muted:#94a3b8;
+      --glass:rgba(255,255,255,0.03);--radius:12px;
+      font-family:Inter,system-ui,sans-serif;
+    }
+    html,body {
+      height:100%;margin:0;background:var(--bg);color:#e6eef6;
+    }
+    .wrap {
+      min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px;
+    }
+    .card {
+      width:980px;max-width:100%;background:rgba(255,255,255,0.02);
+      border-radius:16px;padding:18px;display:grid;
+      grid-template-columns:1fr 320px;gap:18px;
+    }
+    @media(max-width:680px){.card{grid-template-columns:1fr}}
+    .stage {
+      background:rgba(255,255,255,0.02);border-radius:10px;padding:12px;
+      display:flex;flex-direction:column;align-items:center;
+    }
+    canvas {
+      background:transparent;border-radius:8px;display:block;max-width:100%;
+    }
+    .panel {
+      background:var(--panel);padding:14px;border-radius:12px;
+      display:flex;flex-direction:column;gap:10px;
+    }
+    .title {font-size:18px;font-weight:600}
+    .muted {color:var(--muted);font-size:13px}
+    .controls {display:flex;flex-direction:column;gap:8px}
+    .controls button,.controls input,.controls select {
+      background:var(--glass);border:1px solid rgba(255,255,255,0.08);
+      padding:8px;border-radius:10px;color:inherit;
+    }
+    .controls button.primary {
+      background:linear-gradient(90deg,var(--accent),#8b5cf6);
+      color:#021024;border:none;cursor:pointer;
+    }
+    .scoreboard {
+      display:flex;justify-content:space-between;align-items:center;
+      padding:10px;background:rgba(255,255,255,0.02);border-radius:10px;
+    }
+    .score {font-size:26px;font-weight:700}
+    .small {font-size:12px}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <div class="stage">
+        <div class="title">Pong — HTML + CSS + JavaScript</div>
+        <canvas id="game" width="900" height="500"></canvas>
+        <div class="muted small" style="margin-top:8px">
+          Controls: W/S (trái) — Up/Down (phải).
+        </div>
+        <div id="message" class="muted" style="margin-top:8px;font-size:15px"></div>
+      </div>
+      <div class="panel">
+        <div class="scoreboard">
+          <div><div class="muted small">Player</div><div id="leftScore" class="score">0</div></div>
+          <div><div class="muted small">AI / Player 2</div><div id="rightScore" class="score">0</div></div>
+        </div>
+        <div class="controls">
+          <button id="startBtn" class="primary">Start / Resume</button>
+          <div style="display:flex;gap:8px">
+            <button id="pauseBtn">Pause</button>
+            <button id="resetBtn">Reset</button>
+            <button id="endBtn">End Game</button>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <label class="small muted">Mode:</label>
+            <select id="mode">
+              <option value="ai">Single-player (vs AI)</option>
+              <option value="local">Two-player (local)</option>
+            </select>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <label class="small muted">Điểm thắng:</label>
+            <input type="number" id="winScoreInput" value="5" min="1" style="width:60px">
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+<script>
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const GAME_W = 900, GAME_H = 500;
+  let leftScore = 0, rightScore = 0, winScore = 5;
+  const leftScoreEl = document.getElementById('leftScore');
+  const rightScoreEl = document.getElementById('rightScore');
+  const modeEl = document.getElementById('mode');
+  const startBtn = document.getElementById('startBtn');
+  const pauseBtn = document.getElementById('pauseBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const endBtn = document.getElementById('endBtn');
+  const winInput = document.getElementById('winScoreInput');
+  const msg = document.getElementById('message');
+  const paddle = (x) => ({ x, y: (GAME_H - 100) / 2, w: 14, h: 100 });
+  const ball = () => ({ x: GAME_W / 2, y: GAME_H / 2, r: 9, vx: 4, vy: 2 });
+  let L = paddle(24), R = paddle(GAME_W - 40), B = ball();
+  const keys = {};
+  let running = false, ended = false, waiting = false;
+
+  window.addEventListener('keydown', e => {
+    const key = e.key.toLowerCase();
+    if (["w", "s", "arrowup", "arrowdown"].includes(key)) e.preventDefault();
+    keys[key] = true;
+  });
+  window.addEventListener('keyup', e => {
+    const key = e.key.toLowerCase();
+    if (["w", "s", "arrowup", "arrowdown"].includes(key)) e.preventDefault();
+    keys[key] = false;
+  });
+
+  function resetPositions() {
+    L.y = (GAME_H - L.h) / 2;
+    R.y = (GAME_H - R.h) / 2;
+    B = ball();
+  }
+
+  function resetGame() {
+    leftScore = 0;
+    rightScore = 0;
+    updateScore();
+    resetPositions();
+    msg.textContent = "";
+  }
+
+  function updateScore() {
+    leftScoreEl.textContent = leftScore;
+    rightScoreEl.textContent = rightScore;
+  }
+
+  function start() {
+    if (!running && !ended) {
+      running = true;
+      loop();
+    }
+  }
+
+  function pause() {
+    running = false;
+  }
+
+  function endGame(message) {
+    running = false;
+    ended = true;
+    msg.textContent = message;
+  }
+
+  startBtn.addEventListener('click', start);
+  pauseBtn.addEventListener('click', pause);
+  resetBtn.addEventListener('click', () => { resetGame(); draw(); ended = false; });
+  endBtn.addEventListener('click', () => { endGame("Kết thúc sớm!"); });
+  winInput.addEventListener('change', () => { winScore = parseInt(winInput.value) || 5; });
+
+  function aiMove() {
+    if (B.y < R.y + R.h / 2) R.y -= 3;
+    else if (B.y > R.y + R.h / 2) R.y += 3;
+  }
+
+  function step() {
+    if (waiting) return;
+
+    if (keys['w']) L.y -= 5;
+    if (keys['s']) L.y += 5;
+    if (modeEl.value === 'local') {
+      if (keys['arrowup']) R.y -= 5;
+      if (keys['arrowdown']) R.y += 5;
+    } else aiMove();
+
+    L.y = Math.max(0, Math.min(GAME_H - L.h, L.y));
+    R.y = Math.max(0, Math.min(GAME_H - R.h, R.y));
+    B.x += B.vx;
+    B.y += B.vy;
+
+    if (B.y - B.r < 0 || B.y + B.r > GAME_H) B.vy *= -1;
+
+    if (B.x - B.r < L.x + L.w && B.y > L.y && B.y < L.y + L.h) {
+      B.vx *= -1;
+      B.vx *= 1.1;
+      B.vy *= 1.05;
+      B.vx = Math.max(Math.min(B.vx, 12), -12);
+      B.vy = Math.max(Math.min(B.vy, 8), -8);
+    }
+
+    if (B.x + B.r > R.x && B.y > R.y && B.y < R.y + R.h) {
+      B.vx *= -1;
+      B.vx *= 1.1;
+      B.vy *= 1.05;
+      B.vx = Math.max(Math.min(B.vx, 12), -12);
+      B.vy = Math.max(Math.min(B.vy, 8), -8);
+    }
+
+    if (B.x < 0) {
+      rightScore++;
+      updateScore();
+      handlePoint();
+    }
+    if (B.x > GAME_W) {
+      leftScore++;
+      updateScore();
+      handlePoint();
+    }
+  }
+
+  function handlePoint() {
+    if (leftScore >= winScore) {
+      endGame("Player thắng!");
+    } else if (rightScore >= winScore) {
+      endGame("Đối thủ thắng!");
+    } else {
+      waiting = true;
+      msg.textContent = "Chuẩn bị lượt tiếp theo...";
+      resetPositions();
+      draw();
+      setTimeout(() => {
+        waiting = false;
+        msg.textContent = "";
+      }, 3000);
+    }
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, GAME_W, GAME_H);
+    ctx.fillStyle = 'white';
+    ctx.fillRect(L.x, L.y, L.w, L.h);
+    ctx.fillRect(R.x, R.y, R.w, R.h);
+    ctx.beginPath();
+    ctx.arc(B.x, B.y, B.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function loop() {
+    if (!running) return;
+    step();
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  resetGame();
+  draw();
+})();
+</script>
+</body>
+</html>
